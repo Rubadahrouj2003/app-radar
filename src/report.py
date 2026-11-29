@@ -91,27 +91,37 @@ def rule_based_report(summary, breakdown, main_app):
         lines.append("1. Read the most-liked critical reviews and group them by problem type.")
     return "\n".join(lines)
 
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"]  # tried in order
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
+                 "gemini-3.5-flash", "gemini-2.5-flash"]  # tried in order
+_RETRYABLE = ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "overloaded", "high demand")
 
 
 def gemini_report(api_key, summary, breakdown, df, main_app, language="English"):
-    """Return (text, source). Tries each model in turn; falls back to the rule-based report."""
+    """Return (text, source). Retries busy models, tries fallbacks, then the rule-based report."""
     if api_key:
+        import time
         errors = []
         try:
             from google import genai
             client = genai.Client(api_key=api_key)
             prompt = _build_prompt(summary, breakdown, critical_samples(df), main_app, language)
             for model in GEMINI_MODELS:
-                try:
-                    resp = client.models.generate_content(model=model, contents=prompt)
-                    if resp.text:
-                        return resp.text, f"Gemini ({model})"
-                    errors.append(f"{model}: empty response")
-                except Exception as e:
-                    errors.append(f"{model}: {type(e).__name__}: {str(e)[:250]}")
+                for attempt in range(2):  # retry once if the model is busy
+                    try:
+                        resp = client.models.generate_content(model=model, contents=prompt)
+                        if resp.text:
+                            return resp.text, f"Gemini ({model})"
+                        errors.append(f"{model}: empty response")
+                        break
+                    except Exception as e:
+                        msg = f"{type(e).__name__}: {str(e)[:160]}"
+                        if attempt == 0 and any(k in str(e) for k in _RETRYABLE):
+                            time.sleep(3)
+                            continue
+                        errors.append(f"{model}: {msg}")
+                        break
         except Exception as e:
-            errors.append(f"client: {type(e).__name__}: {str(e)[:250]}")
+            errors.append(f"client: {type(e).__name__}: {str(e)[:200]}")
         if errors:
             return (rule_based_report(summary, breakdown, main_app)
                     + "\n\n(Gemini was not available)\n" + "\n".join(errors)), "Rule engine"

@@ -104,7 +104,7 @@ def gemini_report(api_key, summary, breakdown, df, main_app, language="English")
                 return resp.text, "Gemini 2.5 Flash"
         except Exception as e:
             return (rule_based_report(summary, breakdown, main_app)
-                    + f"\n\n(Gemini was not available: {type(e).__name__})"), "Rule engine"
+                   + f"\n\n(Gemini was not available: {type(e).__name__}: {str(e)[:300]})"), "Rule engine"
     return rule_based_report(summary, breakdown, main_app), "Rule engine"
 
 

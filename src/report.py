@@ -92,19 +92,30 @@ def rule_based_report(summary, breakdown, main_app):
     return "\n".join(lines)
 
 
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"]  # tried in order
+
+
 def gemini_report(api_key, summary, breakdown, df, main_app, language="English"):
-    """Return (text, source). Falls back to the rule-based report on any error."""
+    """Return (text, source). Tries each model in turn; falls back to the rule-based report."""
     if api_key:
+        last_err = None
         try:
             from google import genai
             client = genai.Client(api_key=api_key)
             prompt = _build_prompt(summary, breakdown, critical_samples(df), main_app, language)
-            resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-            if resp.text:
-                return resp.text, "Gemini 2.5 Flash"
+            for model in GEMINI_MODELS:
+                try:
+                    resp = client.models.generate_content(model=model, contents=prompt)
+                    if resp.text:
+                        return resp.text, f"Gemini ({model})"
+                except Exception as e:  # e.g. model not available for this key -> try the next one
+                    last_err = e
         except Exception as e:
+            last_err = e
+        if last_err is not None:
             return (rule_based_report(summary, breakdown, main_app)
-                   + f"\n\n(Gemini was not available: {type(e).__name__}: {str(e)[:300]})"), "Rule engine"
+                    + f"\n\n(Gemini was not available: {type(last_err).__name__}: "
+                      f"{str(last_err)[:300]})"), "Rule engine"
     return rule_based_report(summary, breakdown, main_app), "Rule engine"
 
 

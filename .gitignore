@@ -1,0 +1,12 @@
+# secrets - NEVER upload
+.streamlit/secrets.toml
+.env
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# os / ide
+.DS_Store
+.idea/
+.vscode/
